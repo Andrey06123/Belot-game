@@ -420,8 +420,10 @@ internal sealed class MainForm : Form
             {
                 var b = await Task.Run(() => _hintBot.AnalyzeBid(view, token));
                 if (bidWait != _bidWait) return;
-                var options = b.Values.OrderByDescending(v => v.Value).Take(4).Select(v => $"{v.Bid} {v.Value:+0.0;-0.0;0.0}");
-                _lblHint.Text = $"Bid {b.Best}   (expected game points)\n" + string.Join("   ", options);
+                var ordered = b.Values.OrderByDescending(v => v.Value).ToList();
+                var options = ordered.Take(4).Select(v => $"{v.Bid} {v.Value:+0.0;-0.0;0.0}");
+                string note = ordered.Count > 0 && ordered[0].Bid != b.Best ? $"\n{ordered[0].Bid} is a bit higher but too risky" : "";
+                _lblHint.Text = $"Bid {b.Best}   (expected game points)\n" + string.Join("   ", options) + note;
             }
             UpdateView();
         }
