@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Belot.AI/Belot.AI.csproj" />
     <Project Path="src/Belot.Core/Belot.Core.csproj" />
+    <Project Path="src/Belot.WinForms/Belot.WinForms.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Belot.Tests/Belot.Tests.csproj" />
