@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Belot.Core\Belot.Core.csproj" />
+    <ProjectReference Include="..\..\src\Belot.AI\Belot.AI.csproj" />
   </ItemGroup>
 
 </Project>

@@ -6,6 +6,6 @@ public static class BotFactory
 {
     public static IBot Create(Difficulty difficulty) => difficulty switch
     {
-        _ => new RandomBot()
+        _ => new HeuristicBot()
     };
 }
