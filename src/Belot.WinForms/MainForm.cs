@@ -38,6 +38,12 @@ internal sealed class MainForm : Form
     private TaskCompletionSource<bool>? _clickWait;
     private CompletedTrick? _shownTrick;
     private string? _message;
+    private readonly Button _btnHint = new() { Text = "Hint", AutoSize = true, Enabled = false };
+    private readonly Label _lblHint = new() { AutoSize = true, MaximumSize = new Size(280, 0), Margin = new Padding(3, 0, 3, 4), ForeColor = Color.FromArgb(20, 90, 50) };
+    private readonly MonteCarloBot _hintBot = new("Hint", MonteCarloSettings.Hard);
+    private IReadOnlyDictionary<int, double>? _hintValues;
+    private int _hintBest = -1;
+    private bool _hintRunning;
 
     public MainForm()
     {
@@ -60,6 +66,7 @@ internal sealed class MainForm : Form
         Controls.Add(BuildMenu());
 
         _table.CardClicked += (_, card) => _cardWait?.TrySetResult(card);
+        _btnHint.Click += async (_, _) => await ShowHintAsync();
         _table.MouseClick += (_, _) => _clickWait?.TrySetResult(true);
 
         Shown += async (_, _) => await StartGameAsync(NewSeed());
@@ -83,6 +90,7 @@ internal sealed class MainForm : Form
             if (seed != null) await StartGameAsync(seed.Value);
         });
         game.DropDownItems.Add("&Restart deal", null, async (_, _) => await RestartDealAsync());
+        game.DropDownItems.Add("&Bot vs bot...", null, (_, _) => new ArenaForm().Show(this));
         game.DropDownItems.Add(new ToolStripSeparator());
         game.DropDownItems.Add("E&xit", null, (_, _) => Close());
         menu.Items.Add(game);
@@ -113,6 +121,8 @@ internal sealed class MainForm : Form
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 130));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 100));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
@@ -121,6 +131,8 @@ internal sealed class MainForm : Form
         panel.Controls.Add(_lblScore);
         panel.Controls.Add(_lblContract);
         panel.Controls.Add(_lblSeed);
+        panel.Controls.Add(_btnHint);
+        panel.Controls.Add(_lblHint);
         panel.Controls.Add(Group("Bidding", _lstBids));
         panel.Controls.Add(Group("Declarations", _lstDeclarations));
         panel.Controls.Add(Group("Last trick", _lastTrick));
@@ -128,8 +140,8 @@ internal sealed class MainForm : Form
 
         // column widths are not scaled automatically
         _lstHistory.Columns.Add("#", LogicalToDeviceUnits(26));
-        _lstHistory.Columns.Add("Contract", LogicalToDeviceUnits(90));
-        _lstHistory.Columns.Add("Result", LogicalToDeviceUnits(84));
+        _lstHistory.Columns.Add("Contract", LogicalToDeviceUnits(84));
+        _lstHistory.Columns.Add("Result", LogicalToDeviceUnits(78));
         _lstHistory.Columns.Add("Us", LogicalToDeviceUnits(32), HorizontalAlignment.Right);
         _lstHistory.Columns.Add("Them", LogicalToDeviceUnits(42), HorizontalAlignment.Right);
         return panel;
@@ -219,6 +231,7 @@ internal sealed class MainForm : Form
                 _shownTrick = null;
                 _message = null;
                 for (int s = 1; s < 4; s++) _bots[s]!.Reset(unchecked(deal.Seed * 31 + s));
+                _hintBot.Reset(deal.Seed);
                 UpdateView();
 
                 await BiddingAsync(deal, token);
@@ -313,6 +326,7 @@ internal sealed class MainForm : Form
         }
         _bidBar.Visible = true;
         _bidWait = new TaskCompletionSource<Bid>();
+        BeginHumanTurn();
         UpdateView();
         try
         {
@@ -323,12 +337,14 @@ internal sealed class MainForm : Form
         {
             _bidWait = null;
             _bidBar.Visible = false;
+            EndHumanTurn();
         }
     }
 
     private async Task<Card> HumanCardAsync(CancellationToken token)
     {
         _cardWait = new TaskCompletionSource<Card>();
+        BeginHumanTurn();
         UpdateView();
         try
         {
@@ -338,6 +354,7 @@ internal sealed class MainForm : Form
         finally
         {
             _cardWait = null;
+            EndHumanTurn();
         }
     }
 
@@ -352,6 +369,69 @@ internal sealed class MainForm : Form
         finally
         {
             _clickWait = null;
+        }
+    }
+
+    // ---------- hint ----------
+
+    private void BeginHumanTurn()
+    {
+        ClearHint();
+        _btnHint.Enabled = !_hintRunning;
+    }
+
+    private void EndHumanTurn()
+    {
+        _btnHint.Enabled = false;
+        ClearHint();
+    }
+
+    private void ClearHint()
+    {
+        _hintValues = null;
+        _hintBest = -1;
+        _lblHint.Text = "";
+    }
+
+    /// <summary>Runs the Hard bot for the human's seat (with only the human's information).</summary>
+    private async Task ShowHintAsync()
+    {
+        var deal = _deal;
+        if (deal == null || _hintRunning || (_bidWait == null && _cardWait == null)) return;
+
+        _hintRunning = true;
+        _btnHint.Enabled = false;
+        _lblHint.Text = "Thinking...";
+        var view = deal.ViewFor(Seats.South);
+        var token = _cts?.Token ?? CancellationToken.None;
+        var cardWait = _cardWait;
+        var bidWait = _bidWait;
+        try
+        {
+            if (cardWait != null)
+            {
+                var a = await Task.Run(() => _hintBot.Analyze(view, token));
+                if (cardWait != _cardWait) return;
+                _hintValues = a.Values.ToDictionary(kv => kv.Key.Index, kv => kv.Value);
+                _hintBest = a.Best.Index;
+                _lblHint.Text = $"Play {a.Best}  ({a.Samples} deals)";
+            }
+            else
+            {
+                var b = await Task.Run(() => _hintBot.AnalyzeBid(view, token));
+                if (bidWait != _bidWait) return;
+                var options = b.Values.OrderByDescending(v => v.Value).Take(4).Select(v => $"{v.Bid} {v.Value:+0.0;-0.0;0.0}");
+                _lblHint.Text = $"Bid {b.Best}   (expected game points)\n" + string.Join("   ", options);
+            }
+            UpdateView();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _hintRunning = false;
+            _btnHint.Enabled = _cardWait != null || _bidWait != null;
         }
     }
 
@@ -434,7 +514,9 @@ internal sealed class MainForm : Form
             Dealer = deal.Dealer,
             CurrentPlayer = active ? deal.CurrentPlayer : -1,
             Bubbles = bubbles,
-            Message = _message
+            Message = _message,
+            HintValues = _hintValues,
+            HintBest = _hintBest
         };
     }
 

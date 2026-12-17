@@ -203,7 +203,10 @@ internal sealed class TableControl : Control
             PointF p;
             if (seat == Seats.South)
             {
-                p = new PointF(Width / 2f, Height - size.Height - 50);
+                // left of the hand, so it never covers the cards or hint values
+                var hand = HandLayout();
+                float left = hand.Count > 0 ? hand[0].Rect.X : Width / 2f;
+                p = new PointF(left - 44, Height - 18 - size.Height / 2);
             }
             else
             {
